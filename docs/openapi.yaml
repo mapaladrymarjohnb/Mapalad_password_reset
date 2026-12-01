@@ -1,0 +1,159 @@
+openapi: 3.1.0
+info:
+  title: Project 17 Password Reset Request Mock API
+  version: 1.0.0
+  description: >-
+    Local controlled-data companion to the Flutter workflow. This API uses only
+    fictional example.test addresses, sends no messages, verifies no real
+    identity, and never resets an account or handles passwords.
+servers:
+  - url: http://127.0.0.1:8000
+    description: Local FastAPI demonstration server
+paths:
+  /health:
+    get:
+      summary: Check local demo service health
+      responses:
+        '200':
+          description: Service is available
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  mode: { type: string, example: controlled-data-demo }
+  /api/v1/reset-requests:
+    post:
+      summary: Create a controlled-data reset request
+      description: >-
+        Raw fictional address is hashed for the in-memory duplicate cooldown
+        and is not retained. Notification behavior is simulated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRequest'
+            example:
+              email: student@example.test
+              delivery_scenario: transient
+      responses:
+        '202':
+          description: Simulated request accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResetRequest'
+        '422': { description: Invalid data or a non-test email address }
+        '429': { description: Duplicate request cooldown is active }
+    get:
+      summary: List requests in the in-memory demo queue
+      security: [{ DemoBearer: [] }]
+      responses:
+        '200':
+          description: Current demo requests
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ResetRequest'
+        '401': { description: Missing or invalid Help-Desk demo token }
+  /api/v1/reset-requests/{request_id}/helpdesk-action:
+    post:
+      summary: Record a Help-Desk action for a delivery exception
+      security: [{ DemoBearer: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Help-Desk action recorded; no password changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResetRequest'
+        '401': { description: Missing or invalid Help-Desk demo token }
+        '404': { description: Request not found }
+        '409': { description: Request is not awaiting manual review }
+        '410': { description: Request has expired }
+  /api/v1/automation/expiry-check:
+    post:
+      summary: Expire requests older than 15 minutes
+      security: [{ DemoBearer: [] }]
+      responses:
+        '200':
+          description: Expiry sweep summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expired_count, checked_at]
+                properties:
+                  expired_count: { type: integer, minimum: 0 }
+                  checked_at: { type: string, format: date-time }
+        '401': { description: Missing or invalid Help-Desk demo token }
+components:
+  securitySchemes:
+    DemoBearer:
+      type: http
+      scheme: bearer
+      description: Fixed local demonstration token only; not production authentication.
+  parameters:
+    RequestId:
+      name: request_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^PR-[A-F0-9]{8}$'
+  schemas:
+    CreateRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          pattern: '^[^@\s]+@example\.test$'
+          description: Fictional reserved test address only.
+          example: student@example.test
+        delivery_scenario:
+          type: string
+          enum: [normal, transient, permanent]
+          default: normal
+    AuditEvent:
+      type: object
+      required: [at, event, result, actor_role]
+      properties:
+        at: { type: string, format: date-time }
+        event: { type: string }
+        result: { type: string }
+        actor_role: { type: string }
+    ResetRequest:
+      type: object
+      required: [id, account_hint, status, delivery_status, delivery_attempts, created_at, expires_at, events]
+      properties:
+        id: { type: string, example: PR-1234ABCD }
+        account_hint: { type: string, example: test-account-a1b2c3 }
+        status:
+          type: string
+          enum:
+            - Verification handoff pending
+            - Delivery exception – human action required
+            - Authorized action recorded – awaiting notification
+            - Closed – expired
+        delivery_status:
+          type: string
+          enum:
+            - Queued
+            - Delivered (simulated)
+            - Delivered after retry
+            - Manual review required
+        delivery_attempts: { type: integer, minimum: 0, maximum: 2 }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        events:
+          type: array
+          items: { $ref: '#/components/schemas/AuditEvent' }
